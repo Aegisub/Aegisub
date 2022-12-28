@@ -17,6 +17,7 @@
 #include <main.h>
 #include <util.h>
 
+namespace {
 class lagi_dialogue_lexer : public libagi {
 };
 
@@ -26,9 +27,44 @@ TEST(lagi_dialogue_lexer, empty) {
 	ASSERT_TRUE(TokenizeDialogueBody("").empty());
 }
 
+std::string serialize(std::string_view str,std::span<const DialogueToken> tokens) {
+	std::string result;
+	for (const auto &tok : tokens) {
+		switch (tok.type) {
+			case DialogueTokenType::TEXT: result += "TEXT("; break;
+			case DialogueTokenType::WORD: result += "WORD("; break;
+			case DialogueTokenType::LINE_BREAK: result += "LINE_BREAK("; break;
+			case DialogueTokenType::OVR_BEGIN: result += "OVR_BEGIN("; break;
+			case DialogueTokenType::OVR_END: result += "OVR_END("; break;
+			case DialogueTokenType::TAG_START: result += "TAG_START("; break;
+			case DialogueTokenType::TAG_NAME: result += "TAG_NAME("; break;
+			case DialogueTokenType::OPEN_PAREN: result += "OPEN_PAREN("; break;
+			case DialogueTokenType::CLOSE_PAREN: result += "CLOSE_PAREN("; break;
+			case DialogueTokenType::ARG_SEP: result += "ARG_SEP("; break;
+			case DialogueTokenType::ARG: result += "ARG("; break;
+			case DialogueTokenType::ERROR: result += "ERROR("; break;
+			case DialogueTokenType::COMMENT: result += "COMMENT("; break;
+			case DialogueTokenType::WHITESPACE: result += "WHITESPACE("; break;
+			case DialogueTokenType::DRAWING_FULL: result += "DRAWING_FULL("; break;
+			case DialogueTokenType::DRAWING_CMD: result += "DRAWING_CMD("; break;
+			case DialogueTokenType::DRAWING_X: result += "DRAWING_X("; break;
+			case DialogueTokenType::DRAWING_Y: result += "DRAWING_Y("; break;
+			case DialogueTokenType::DRAWING_ENDPOINT_X: result += "DRAWING_ENDPOINT_X("; break;
+			case DialogueTokenType::DRAWING_ENDPOINT_Y: result += "DRAWING_ENDPOINT_Y("; break;
+			case DialogueTokenType::KARAOKE_TEMPLATE: result += "KARAOKE_TEMPLATE("; break;
+			case DialogueTokenType::KARAOKE_VARIABLE: result += "KARAOKE_VARIABLE("; break;
+		}
+		result += str.substr(0, tok.length);
+		result += ") ";
+		str.remove_prefix(tok.length);
+	}
+	return result;
+}
+
 #define tok_str(arg1, ktemplate, ...) do { \
 	std::string str = arg1; \
 	std::vector<DialogueToken> tok = TokenizeDialogueBody(str, ktemplate); \
+	SCOPED_TRACE(serialize(str, tok)); \
 	size_t token_index = 0; \
 	__VA_ARGS__ \
 	EXPECT_EQ(token_index, tok.size()); \
@@ -59,6 +95,19 @@ TEST(lagi_dialogue_lexer, plain_text) {
 		expect_tok(LINE_BREAK, 4);
 		expect_tok(TEXT, 7);
 	);
+
+	tok_str("\\", false,
+		expect_tok(TEXT, 1);
+	);
+
+	tok_str("\\N", false,
+		expect_tok(LINE_BREAK, 2);
+	);
+
+	tok_str("\\\\N", false,
+		expect_tok(TEXT, 1);
+		expect_tok(LINE_BREAK, 2);
+	);
 }
 
 TEST(lagi_dialogue_lexer, basic_override_tags) {
@@ -74,6 +123,14 @@ TEST(lagi_dialogue_lexer, basic_override_tags) {
 		expect_tok(TAG_NAME, 1);
 		expect_tok(ARG, 1);
 		expect_tok(OVR_END, 1);
+	);
+
+	tok_str("{\\B1}not bold text", false,
+		expect_tok(OVR_BEGIN, 1);
+		expect_tok(TAG_START, 1);
+		expect_tok(COMMENT, 2);
+		expect_tok(OVR_END, 1);
+		expect_tok(TEXT, 13);
 	);
 
 	tok_str("{\\fnComic Sans MS}text", false,
@@ -168,6 +225,41 @@ TEST(lagi_dialogue_lexer, basic_override_tags) {
 		expect_tok(OVR_END, 1);
 		expect_tok(TEXT, 1);
 	);
+
+	tok_str("{\\r}a", false,
+		expect_tok(OVR_BEGIN, 1);
+		expect_tok(TAG_START, 1);
+		expect_tok(TAG_NAME, 1);
+		expect_tok(OVR_END, 1);
+		expect_tok(TEXT, 1);
+	);
+
+	tok_str("{\\rDefault}a", false,
+		expect_tok(OVR_BEGIN, 1);
+		expect_tok(TAG_START, 1);
+		expect_tok(TAG_NAME, 1);
+		expect_tok(ARG, 7);
+		expect_tok(OVR_END, 1);
+		expect_tok(TEXT, 1);
+	);
+
+	tok_str("{\\r\tDefault}a", false,
+		expect_tok(OVR_BEGIN, 1);
+		expect_tok(TAG_START, 1);
+		expect_tok(TAG_NAME, 1);
+		expect_tok(WHITESPACE, 1);
+		expect_tok(ARG, 7);
+		expect_tok(OVR_END, 1);
+		expect_tok(TEXT, 1);
+	);
+
+	tok_str("{\\b,}", false,
+		expect_tok(OVR_BEGIN, 1);
+		expect_tok(TAG_START, 1);
+		expect_tok(TAG_NAME, 1);
+		expect_tok(ARG_SEP, 1);
+		expect_tok(OVR_END, 1);
+	);
 }
 
 TEST(lagi_dialogue_lexer, merging) {
@@ -196,6 +288,16 @@ TEST(lagi_dialogue_lexer, whitespace) {
 		expect_tok(WHITESPACE, 1);
 		expect_tok(OVR_END, 1);
 		expect_tok(TEXT, 3);
+	);
+
+	tok_str("{\\ b 1}", false,
+		expect_tok(OVR_BEGIN, 1);
+		expect_tok(TAG_START, 1);
+		expect_tok(WHITESPACE, 1);
+		expect_tok(TAG_NAME, 1);
+		expect_tok(WHITESPACE, 1);
+		expect_tok(ARG, 1);
+		expect_tok(OVR_END, 1);
 	);
 }
 
@@ -247,6 +349,32 @@ TEST(lagi_dialogue_lexer, malformed) {
 		expect_tok(TAG_START, 1);
 		expect_tok(OVR_END, 1);
 		expect_tok(TEXT, 4);
+	);
+
+	tok_str("{\\b))))x}", false,
+		expect_tok(OVR_BEGIN, 1);
+		expect_tok(TAG_START, 1);
+		expect_tok(TAG_NAME, 1);
+		expect_tok(ERROR, 1);
+		expect_tok(COMMENT, 4);
+		expect_tok(OVR_END, 1);
+	);
+
+	tok_str(std::string("a\0b", 3), true,
+		expect_tok(TEXT, 3);
+	);
+
+	tok_str("{\\pos(0,0))(1)}", false,
+		expect_tok(OVR_BEGIN, 1);
+		expect_tok(TAG_START, 1);
+		expect_tok(TAG_NAME, 3);
+		expect_tok(OPEN_PAREN, 1);
+		expect_tok(ARG, 1);
+		expect_tok(ARG_SEP, 1);
+		expect_tok(ARG, 1);
+		expect_tok(CLOSE_PAREN, 1);
+		expect_tok(COMMENT, 4);
+		expect_tok(OVR_END, 1);
 	);
 }
 
@@ -359,3 +487,46 @@ TEST(lagi_dialogue_lexer, templater_expression) {
 		expect_tok(ARG, 1u);
 	);
 }
+
+TEST(lagi_dialogue_lexer, templater_match_precedence) {
+	tok_str("{\\!hi!foo\\b$x1}", true,
+		expect_tok(OVR_BEGIN, 1);
+		expect_tok(TAG_START, 1);
+		expect_tok(KARAOKE_TEMPLATE, 4);
+		expect_tok(TAG_NAME, 3);
+		expect_tok(TAG_START, 1);
+		expect_tok(TAG_NAME, 1);
+		expect_tok(KARAOKE_VARIABLE, 2);
+		expect_tok(ARG, 1);
+		expect_tok(OVR_END, 1);
+	);
+
+	tok_str("{\\b!x\nx!}", true,
+		expect_tok(OVR_BEGIN, 1);
+		expect_tok(TAG_START, 1);
+		expect_tok(TAG_NAME, 1);
+		expect_tok(KARAOKE_TEMPLATE, 5);
+		expect_tok(OVR_END, 1);
+	);
+
+	tok_str("{\\rfn\\fnabc}", false,
+		expect_tok(OVR_BEGIN, 1);
+		expect_tok(TAG_START, 1);
+		expect_tok(TAG_NAME, 1);
+		expect_tok(ARG, 2);
+		expect_tok(TAG_START, 1);
+		expect_tok(TAG_NAME, 2);
+		expect_tok(ARG, 3);
+		expect_tok(OVR_END, 1);
+	);
+
+	tok_str("{\\b!x!ar}", true,
+		expect_tok(OVR_BEGIN, 1);
+		expect_tok(TAG_START, 1);
+		expect_tok(TAG_NAME, 1);
+		expect_tok(KARAOKE_TEMPLATE, 3);
+		expect_tok(ARG, 2);
+		expect_tok(OVR_END, 1);
+	);
+}
+} // namespace

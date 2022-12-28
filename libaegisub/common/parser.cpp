@@ -16,212 +16,198 @@
 
 #include "parser.h"
 
-#include <boost/phoenix/core.hpp>
-#include <boost/phoenix/operator.hpp>
-#include <boost/phoenix/fusion.hpp>
-#include <boost/phoenix/statement.hpp>
-
-#include <boost/spirit/include/qi.hpp>
+#define BOOST_SPIRIT_NO_STANDARD_WIDE
 #include <boost/fusion/include/adapt_struct.hpp>
-#include <boost/spirit/include/lex_lexertl.hpp>
+#include <boost/spirit/home/x3.hpp>
 
 // dialogue_parser.h needs to be included last because of windows.h memes
 #include "libaegisub/color.h"
+#include "libaegisub/exception.h"
 #include "libaegisub/ass/dialogue_parser.h"
 
-BOOST_FUSION_ADAPT_STRUCT(
-	agi::Color,
-	(unsigned char, r)
-	(unsigned char, g)
-	(unsigned char, b)
-	(unsigned char, a)
-)
+BOOST_FUSION_ADAPT_STRUCT(agi::Color, r, g, b, a)
 
 namespace {
-using namespace boost::spirit;
+namespace x3 = boost::spirit::x3;
 
-/// Convert a abgr value in an int or unsigned int to an agi::Color
-struct unpack_colors : public boost::static_visitor<agi::Color> {
-	template<typename T> struct result { using type = agi::Color; };
-
-	template<class T> agi::Color operator()(T arg) const {
-		return boost::apply_visitor(*this, arg);
-	}
-
-	agi::Color operator()(int abgr) const { return (*this)((unsigned)abgr); }
-	agi::Color operator()(unsigned int abgr) const {
-		return agi::Color(abgr & 0xFF, (abgr >> 8) & 0xFF, (abgr >> 16) & 0xFF, (abgr >> 24) & 0xFF);
-	}
+constexpr auto unpack_color = [](auto& ctx) {
+	auto abgr = static_cast<unsigned int>(x3::_attr(ctx));
+	x3::_val(ctx) = agi::Color(abgr & 0xFF, (abgr >> 8) & 0xFF, (abgr >> 16) & 0xFF, (abgr >> 24) & 0xFF);
 };
 
-template<typename Iterator>
-struct color_grammar : qi::grammar<Iterator, agi::Color()> {
-	qi::rule<Iterator, agi::Color()> color;
-
-	qi::rule<Iterator, agi::Color()> css_color;
-	qi::rule<Iterator, agi::Color()> ass_color;
-
-	qi::rule<Iterator, unsigned char()> rgb_component;
-	qi::rule<Iterator, unsigned char()> rgb_percent;
-	qi::rule<Iterator, unsigned char()> hex_byte;
-	qi::rule<Iterator, unsigned char()> hex_char;
-
-	qi::rule<Iterator> comma;
-	qi::rule<Iterator> blank;
-
-#define HEX_PARSER(type, len) qi::uint_parser<unsigned type, 16, len, len>()
-
-	color_grammar() : color_grammar::base_type(color) {
-		color = css_color | ass_color;
-
-		boost::phoenix::function<unpack_colors> unpack;
-
-		// Order is important here; int_ (for SSA) needs to come before the ASS
-		// option as decimal numbers of the appropriate length are also valid
-		// hex numbers
-		// ASS with alpha needs to come before ASS without alpha for the same
-		// reason
-		ass_color = (
-			int_
-			| -lit('&') >> -(lit('H') | lit('h')) >> (HEX_PARSER(int, 8) | HEX_PARSER(int, 6)) >> -lit('&')
-		)[_val = unpack(_1)] >> blank >> qi::eoi;
-
-		css_color
-			= "rgb(" >> blank >> rgb_component >> comma >> rgb_component >> comma >> rgb_component >> blank >> ')'
-			| "rgba(" >> blank >> rgb_component >> comma >> rgb_component >> comma >> rgb_component >> comma >> rgb_component >> blank >> ')'
-			| '#' >> hex_byte >> hex_byte >> hex_byte
-			| '#' >> hex_char >> hex_char >> hex_char
-			;
-
-		hex_char = HEX_PARSER(int, 1)[_val = _1 * 16 + _1];
-		hex_byte = HEX_PARSER(int, 2);
-		rgb_component = qi::uint_parser<unsigned char, 10, 1, 3>();
-
-		comma = *qi::blank >> "," >> *qi::blank;
-		blank = *qi::blank;
-	}
+// #abc -> #aabbcc
+constexpr auto expand_hex = [](auto& ctx) {
+	x3::_val(ctx) = x3::_attr(ctx) * 17;
 };
 
-template <typename Lexer>
-struct dialogue_tokens final : lex::lexer<Lexer> {
-	int paren_depth = 0;
+template <int N>
+using hex_parser = x3::uint_parser<unsigned int, 16, N, N>;
 
-	template<typename KT>
-	void init(KT &&kara_templater) {
-		using lex::_state;
-		using lex::char_;
-		using lex::string;
-		using namespace boost::phoenix;
-		using namespace agi::ass::DialogueTokenType;
+const auto hex_char = x3::rule<class hex_char, unsigned char>{} = hex_parser<1>{}[expand_hex];
+const auto hex_byte = hex_parser<2>{};
+const auto rgb_component = x3::uint_parser<unsigned char, 10, 1, 3>{};
+const auto blank = x3::omit[*x3::blank];
+const auto comma = blank >> ',' >> blank;
+const auto no_alpha = x3::attr(static_cast<unsigned char>(0));
 
-		this->self
-			= string("\\\\[nNh]", LINE_BREAK)
-			| char_('{', OVR_BEGIN)[(ref(paren_depth) = 0, _state = "OVR")]
-			| kara_templater
-			| string(".", TEXT)
-			;
+const auto css_color = x3::rule<class css_color, agi::Color>{}
+	= (x3::lit("rgb(") >> blank >> rgb_component >> comma >> rgb_component >> comma >> rgb_component >> blank >> ')' >> no_alpha)
+	| (x3::lit("rgba(") >> blank >> rgb_component >> comma >> rgb_component >> comma >> rgb_component >> comma >> rgb_component >> blank >> ')')
+	| ('#' >> hex_byte >> hex_byte >> hex_byte >> no_alpha)
+	| ('#' >> hex_char >> hex_char >> hex_char >> no_alpha);
 
-		this->self("OVR")
-			= char_('{', ERROR)
-			| char_('}', OVR_END)[_state = "INITIAL"]
-			| char_('\\', TAG_START)[_state = "TAGSTART"]
-			| string("\\s+", WHITESPACE)
-			| kara_templater
-			| string(".", COMMENT)
-			;
 
-		this->self("ARG")
-			= char_('{', ERROR)
-			| char_('}', OVR_END)[_state = "INITIAL"]
-			| char_('(', OPEN_PAREN)[++ref(paren_depth)]
-			| char_(')', CLOSE_PAREN)[(--ref(paren_depth), if_(ref(paren_depth) == 0)[_state = "OVR"])]
-			| char_('\\', TAG_START)[_state = "TAGSTART"]
-			| char_(',', ARG_SEP)
-			| string("\\s+", WHITESPACE)
-			| string(".", ARG)
-			| kara_templater
-			;
-
-		this->self("TAGSTART")
-			= string("\\s+", WHITESPACE)
-			| string("r|fn", TAG_NAME)[_state = "ARG"]
-			| char_('\\', TAG_START)
-			| char_('}', OVR_END)[_state = "INITIAL"]
-			| string("[a-z0-9]", TAG_NAME)[_state = "TAGNAME"]
-			| string(".", COMMENT)[_state = "OVR"]
-			| kara_templater
-			;
-
-		this->self("TAGNAME")
-			= string("[a-z]+", TAG_NAME)[_state = "ARG"]
-			| char_('(', OPEN_PAREN)[(++ref(paren_depth), _state = "ARG")]
-			| char_(')', CLOSE_PAREN)[(--ref(paren_depth), if_(ref(paren_depth) == 0)[_state = "OVR"])]
-			| char_('}', OVR_END)[_state = "INITIAL"]
-			| char_('\\', TAG_START)[_state = "TAGSTART"]
-			| string(".", ARG)[_state = "ARG"]
-			| kara_templater
-			;
-	}
-
-	dialogue_tokens(bool karaoke_templater)  {
-		using lex::string;
-		using namespace agi::ass::DialogueTokenType;
-
-		if (karaoke_templater)
-			init(string("![^!]*!", KARAOKE_TEMPLATE) | string("\\$[A-Za-z_]+", KARAOKE_VARIABLE));
-		else
-			init(lex::char_('\1'));
-	}
-};
+// Order is important here; SSA's plain decimal numbers need to come before the
+// ASS option as decimal numbers of the appropriate length are also valid hex
+// numbers. ASS with alpha needs to come before ASS without alpha for the same
+// reason.
+const auto ass_color = x3::rule<class ass_color, agi::Color>{}
+	= (x3::int_[unpack_color]
+	| (-x3::lit('&') >> -(x3::lit('H') | 'h') >> (hex_parser<8>{}[unpack_color] | hex_parser<6>{}[unpack_color]) >> -x3::lit('&')));
 
 template<typename Parser, typename T>
 bool do_try_parse(std::string_view str, Parser parser, T *out) {
-	using namespace boost::spirit::qi;
+	if (str.empty()) return false;
+
 	T res;
 	auto cstr = str.data(), end = str.data() + str.size();
 
-	bool parsed = parse(cstr, end, parser, res);
+	bool parsed = x3::parse(cstr, end, parser, res);
 	if (parsed && cstr == end) {
 		*out = res;
 		return true;
 	}
-
 	return false;
 }
 
-}
+} // namespace
 
 namespace agi {
 namespace parser {
 	bool parse(Color &dst, std::string_view str) {
-		if (str.empty()) return false;
-		auto begin = str.data(), end = str.data() + str.size();
-		bool parsed = parse(begin, end, color_grammar<const char *>(), dst);
-		return parsed && begin == end;
+		return do_try_parse(str, css_color | ass_color, &dst);
 	}
 }
 
+namespace {
+auto const tok_whitespace = x3::omit[+x3::ascii::space];
+auto const tok_ovr_start = x3::lit('{');
+auto const tok_ovr_end = x3::lit('}');
+auto const tok_tag_start = x3::lit('\\');
+auto const tok_open = x3::lit('(');
+auto const tok_close = x3::lit(')');
+auto const tok_line_break = (x3::lit('\\') >> x3::ascii::char_("nNh"));
+auto const tok_tag_name
+	// These two need to be special-cased because there's nothing separating the tag name from the argument
+	= x3::lit('r')
+	| x3::lit("fn")
+	| (x3::ascii::char_("a-z0-9") >> *x3::ascii::char_("a-z"))
+	;
+ }
+
 namespace ass {
 	std::vector<DialogueToken> TokenizeDialogueBody(std::string_view str, bool karaoke_templater) {
-		static const dialogue_tokens<lex::lexertl::actor_lexer<>> kt(true);
-		static const dialogue_tokens<lex::lexertl::actor_lexer<>> not_kt(false);
-		auto const& tokenizer = karaoke_templater ? kt : not_kt;
+		if (str.empty()) return {};
+
+		using namespace DialogueTokenType;
+		using x3::ascii::char_;
+
+		enum class State { initial, override_block, argument, tag_start };
+		State state = State::initial;
+		int type = TEXT;
+		int paren_depth = 0;
+
+		auto emit = [&](int token) {
+			return [&, token](auto&) { type = token; };
+		};
+		auto transition = [&](int token, State next) {
+			return [&, token, next](auto&) { type = token; state = next; };
+		};
+		auto begin_override = [&](auto&) {
+			type = OVR_BEGIN;
+			state = State::override_block;
+			paren_depth = 0;
+		};
+		auto open_paren = [&](auto&) {
+			type = OPEN_PAREN;
+			++paren_depth;
+			state = State::argument;
+		};
+		auto close_paren = [&](auto&) {
+			if (paren_depth <= 1)
+				state = State::override_block;
+			if (paren_depth == 0) {
+				type = ERROR;
+			} else {
+				type = CLOSE_PAREN;
+				--paren_depth;
+			}
+		};
+
+		auto const karaoke = x3::eps(karaoke_templater) >> (
+			  x3::omit['!' >> *(x3::char_ - '!') >> '!']    [emit(KARAOKE_TEMPLATE)]
+			| x3::omit['$' >> +x3::ascii::char_("a-zA-Z_")] [emit(KARAOKE_VARIABLE)]);
+
+		auto const initial
+			= tok_line_break [emit(LINE_BREAK)]
+			| tok_ovr_start  [begin_override]
+			| karaoke
+			| x3::char_      [emit(TEXT)]
+			;
+
+		auto const override_block
+			= tok_ovr_start  [emit(ERROR)]
+			| tok_ovr_end    [transition(OVR_END, State::initial)]
+			| tok_tag_start  [transition(TAG_START, State::tag_start)]
+			| tok_whitespace [emit(WHITESPACE)]
+			| karaoke
+			| x3::char_      [emit(COMMENT)]
+			;
+
+		auto const argument
+			= tok_ovr_start  [emit(ERROR)]
+			| tok_ovr_end    [transition(OVR_END, State::initial)]
+			| tok_open       [open_paren]
+			| tok_close      [close_paren]
+			| tok_tag_start  [transition(TAG_START, State::tag_start)]
+			| x3::lit(',')   [emit(ARG_SEP)]
+			| tok_whitespace [emit(WHITESPACE)]
+			| karaoke
+			| x3::char_      [emit(ARG)]
+			;
+
+		auto const tag_begin
+			= tok_whitespace [emit(WHITESPACE)]
+			| tok_tag_name   [transition(TAG_NAME, State::argument)]
+			| tok_tag_start  [transition(TAG_START, State::tag_start)]
+			| tok_ovr_end    [transition(OVR_END, State::initial)]
+			| karaoke
+			| x3::char_      [transition(COMMENT, State::override_block)]
+			;
 
 		char const *first = str.data();
 		char const *last = first + str.size();
 		std::vector<DialogueToken> data;
-		auto it = tokenizer.begin(first, last), end = tokenizer.end();
+		while (first != last) {
+			auto start = first;
+			bool matched = false;
+			switch (state) {
+				case State::initial:        matched = x3::parse(first, last, initial);        break;
+				case State::override_block: matched = x3::parse(first, last, override_block); break;
+				case State::argument:       matched = x3::parse(first, last, argument);       break;
+				case State::tag_start:      matched = x3::parse(first, last, tag_begin);      break;
+			}
 
-		for (; it != end && token_is_valid(*it); ++it) {
-			int id = it->id();
-			ptrdiff_t len = it->value().end() - it->value().begin();
-			assert(len > 0);
-			if (data.empty() || data.back().type != id)
-				data.push_back(DialogueToken{id, static_cast<size_t>(len)});
+			// It should be impossible to fail to parse since every state ends in a match-all
+			if (!matched || first == start)
+				throw agi::InternalError("Failed to tokenize dialogue");
+
+			size_t len = first - start;
+			if (data.empty() || data.back().type != type)
+				data.push_back(DialogueToken{type, len});
 			else
 				data.back().length += len;
 		}
-
 		return data;
 	}
 }
@@ -229,11 +215,11 @@ namespace ass {
 namespace util {
 	// from util.h
 	bool try_parse(std::string_view str, double *out) {
-		return do_try_parse(str, boost::spirit::qi::double_, out);
+		return do_try_parse(str, x3::double_, out);
 	}
 
 	bool try_parse(std::string_view str, int *out) {
-		return do_try_parse(str, boost::spirit::qi::int_, out);
+		return do_try_parse(str, x3::int_, out);
 	}
 }
 }

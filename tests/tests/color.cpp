@@ -1,4 +1,4 @@
-	// Copyright (c) 2012, Thomas Goyne <plorkyeran@aegisub.org>
+// Copyright (c) 2012, Thomas Goyne <plorkyeran@aegisub.org>
 //
 // Permission to use, copy, modify, and distribute this software for any
 // purpose with or without fee is hereby granted, provided that the above
@@ -11,8 +11,6 @@
 // WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 // ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
-//
-// $Id$
 
 #include <libaegisub/color.h>
 
@@ -30,8 +28,8 @@ namespace agi {
 
 
 TEST(lagi_color, hex) {
-	EXPECT_EQ(agi::Color(0, 0, 0), agi::Color("#000"));
-	EXPECT_EQ(agi::Color(0, 0, 0), agi::Color("#000000"));
+	EXPECT_EQ(agi::Color(170, 187, 204), agi::Color("#abc"));
+	EXPECT_EQ(agi::Color(170, 187, 204), agi::Color("#aabbcc"));
 	EXPECT_EQ(agi::Color(255, 255, 255), agi::Color("#FFFFFF"));
 	EXPECT_EQ(agi::Color(255, 255, 255), agi::Color("#FFF"));
 	EXPECT_EQ(agi::Color(255, 0, 127), agi::Color("#FF007F"));
@@ -41,6 +39,12 @@ TEST(lagi_color, hex) {
 	EXPECT_EQ("#FFFFFF", agi::Color(255, 255, 255).GetHexFormatted());
 	EXPECT_EQ("#FF007F", agi::Color(255, 0, 127).GetHexFormatted());
 	EXPECT_EQ("#102030", agi::Color(16, 32, 48).GetHexFormatted());
+
+	EXPECT_EQ(agi::Color(), agi::Color("#"));
+	EXPECT_EQ(agi::Color(), agi::Color("#ab"));
+	EXPECT_EQ(agi::Color(), agi::Color("#ghi"));
+	EXPECT_EQ(agi::Color(), agi::Color("#abc "));
+	EXPECT_EQ(agi::Color(), agi::Color("#aabbcc "));
 }
 
 TEST(lagi_color, hex_rgba) {
@@ -48,13 +52,17 @@ TEST(lagi_color, hex_rgba) {
 	EXPECT_EQ("#FFFFFFFF", agi::Color(255, 255, 255, 255).GetHexFormatted(true));
 	EXPECT_EQ("#FF007F20", agi::Color(255, 0, 127, 32).GetHexFormatted(true));
 	EXPECT_EQ("#10203040", agi::Color(16, 32, 48, 64).GetHexFormatted(true));
+
+	// Despite supporting serializing to hex RGBA, we don't support parsing it
+	EXPECT_EQ(agi::Color(), agi::Color("#FFFFFFFF"));
 }
 
 TEST(lagi_color, rgb) {
 	EXPECT_EQ(agi::Color(0, 0, 0), agi::Color("rgb(0, 0, 0)"));
 	EXPECT_EQ(agi::Color(255, 255, 255), agi::Color("rgb(255, 255, 255)"));
 	EXPECT_EQ(agi::Color(255, 255, 255), agi::Color("rgb(255,255,255)"));
-	EXPECT_EQ(agi::Color(255, 0, 127), agi::Color("rgb(255, 0, 127)"));
+	EXPECT_EQ(agi::Color(0, 255, 127), agi::Color("rgb(0, 255, 127)"));
+	EXPECT_EQ(agi::Color(255, 0, 127), agi::Color("rgb(255,\t0,\t127)"));
 	EXPECT_EQ(agi::Color(16, 32, 48), agi::Color("rgb(  16  , 32  , 48  )"));
 	EXPECT_EQ(agi::Color(16, 32, 48, 64), agi::Color("rgba(  16  , 32  , 48  , 64  )"));
 
@@ -63,6 +71,11 @@ TEST(lagi_color, rgb) {
 	EXPECT_EQ("rgb(255, 0, 127)", agi::Color(255, 0, 127).GetRgbFormatted());
 	EXPECT_EQ("rgb(16, 32, 48)", agi::Color(16, 32, 48).GetRgbFormatted());
 	EXPECT_EQ("rgba(16, 32, 48, 64)", agi::Color(16, 32, 48, 64).GetRgbFormatted());
+
+	EXPECT_EQ(agi::Color(), agi::Color("rgb(16, 256, 127)"));
+	EXPECT_EQ(agi::Color(), agi::Color("rgb(16, 0)"));
+	EXPECT_EQ(agi::Color(), agi::Color("rgb(16, 0, 0, 0)"));
+	EXPECT_EQ(agi::Color(), agi::Color("rgb(16, 0, 0"));
 }
 
 TEST(lagi_color, ass_ovr) {
@@ -78,6 +91,10 @@ TEST(lagi_color, ass_ovr) {
 	EXPECT_EQ("&HFFFFFF&", agi::Color(255, 255, 255).GetAssOverrideFormatted());
 	EXPECT_EQ("&H030201&", agi::Color(1, 2, 3).GetAssOverrideFormatted());
 	EXPECT_EQ("&H030201&", agi::Color(1, 2, 3, 4).GetAssOverrideFormatted());
+
+	EXPECT_EQ(agi::Color(), agi::Color("&HFFFFF"));
+	EXPECT_EQ(agi::Color(), agi::Color("&HFFFFFG"));
+	EXPECT_EQ(agi::Color(), agi::Color("&HFFFFFF& "));
 }
 
 TEST(lagi_color, ass_style) {

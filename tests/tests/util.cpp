@@ -18,7 +18,9 @@
 
 #include <main.h>
 
+#include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <locale>
 #include <typeinfo>
 
@@ -58,6 +60,37 @@ TEST(lagi_util, try_parse_int) {
 
 	EXPECT_FALSE(util::try_parse("2.0", &i));
 	EXPECT_EQ(1.0, i);
+}
+
+TEST(lagi_util, try_parse_boundaries) {
+	int i = 42;
+	EXPECT_TRUE(util::try_parse("-2147483648", &i));
+	EXPECT_EQ(std::numeric_limits<int>::min(), i);
+	for (auto input : {"", "2147483648", "-2147483649", " 1", "1 ", "1x"}) {
+		SCOPED_TRACE(input);
+		EXPECT_FALSE(util::try_parse(input, &i));
+		EXPECT_EQ(std::numeric_limits<int>::min(), i);
+	}
+
+	double d = 42;
+	EXPECT_TRUE(util::try_parse("-1.25e+2", &d));
+	EXPECT_EQ(-125, d);
+	for (auto input : {"", " 1", "1 ", "1x", "1e"}) {
+		SCOPED_TRACE(input);
+		EXPECT_FALSE(util::try_parse(input, &d));
+		EXPECT_EQ(-125, d);
+	}
+	EXPECT_FALSE(util::try_parse("1e309", &d));
+	EXPECT_EQ(-125, d);
+	EXPECT_TRUE(util::try_parse("-inf", &d));
+	EXPECT_TRUE(std::isinf(d));
+	EXPECT_LT(d, 0);
+	EXPECT_TRUE(util::try_parse("nan", &d));
+	EXPECT_TRUE(std::isnan(d));
+
+	std::string_view slice("123extra", 3);
+	EXPECT_TRUE(util::try_parse(slice, &i));
+	EXPECT_EQ(123, i);
 }
 
 TEST(lagi_util, init_locale_uses_std_numeric_facets) {
