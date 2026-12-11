@@ -223,11 +223,8 @@ public:
 /// Derive from this class to implement a way to render audio to images.
 class AudioRendererBitmapProvider {
 protected:
-	/// Audio provider to use for rendering. May have muliple channels.
-	agi::AudioProvider *source_provider = nullptr;
-
-	/// Provider used for rendering, downmixed to mono from source_provider
-	std::unique_ptr<agi::AudioProvider> provider;
+	/// Source of interleaved audio frames for rendering.
+	agi::AudioProvider *provider;
 
 	/// Horizontal zoom in milliseconds per pixel
 	double pixel_ms;

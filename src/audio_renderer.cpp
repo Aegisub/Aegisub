@@ -222,11 +222,8 @@ void AudioRenderer::Invalidate()
 
 void AudioRendererBitmapProvider::SetProvider(agi::AudioProvider *const _provider)
 {
-	if (_provider != source_provider) {
-		source_provider = _provider;
-		provider = source_provider ? agi::CreateMonoDownmixAudioProvider(source_provider) : nullptr;
+	if (compare_and_set(provider, _provider))
 		OnSetProvider();
-	}
 }
 
 void AudioRendererBitmapProvider::SetMillisecondsPerPixel(const double new_pixel_ms)
