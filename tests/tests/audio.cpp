@@ -21,6 +21,8 @@
 #include <libaegisub/path.h>
 #include <libaegisub/util.h>
 
+#include <algorithm>
+#include <climits>
 #include <fstream>
 
 TEST(lagi_audio, dummy_blank) {
@@ -291,6 +293,84 @@ TEST(lagi_audio, sample_doubling) {
 				EXPECT_EQ(0, samples[j]);
 		}
 	}
+}
+
+namespace {
+struct SurroundAudioProvider final : agi::AudioProvider {
+	std::vector<int16_t> frame;
+
+	SurroundAudioProvider(uint64_t layout, std::vector<int16_t> frame) : frame(std::move(frame)) {
+		channels = this->frame.size();
+		channel_layout = layout;
+		num_sample_frames = 100;
+		decoded_sample_frames = num_sample_frames;
+		sample_rate = 48000;
+		bytes_per_sample = 2;
+	}
+
+	void FillBuffer(void *buf, int64_t, int64_t count) const override {
+		auto out = static_cast<int16_t *>(buf);
+		while (count-- > 0)
+			out = std::ranges::copy(frame, out).out;
+	}
+};
+
+/// Downmix a frame of samples, returning the left, right and mono results
+std::vector<int> downmix(uint64_t layout, std::vector<int16_t> frame) {
+	auto stereo = agi::CreateConvertAudioProvider(std::make_unique<SurroundAudioProvider>(layout, std::move(frame)));
+	EXPECT_EQ(2, stereo->GetChannels());
+	auto mono = agi::CreateMonoDownmixAudioProvider(stereo.get());
+	EXPECT_EQ(1, mono->GetChannels());
+
+	int16_t stereo_samples[4], mono_samples[2];
+	stereo->GetAudio(stereo_samples, 10, 2);
+	mono->GetAudio(mono_samples, 10, 2);
+	// Every frame is the same
+	EXPECT_EQ(stereo_samples[0], stereo_samples[2]);
+	EXPECT_EQ(stereo_samples[1], stereo_samples[3]);
+	EXPECT_EQ(mono_samples[0], mono_samples[1]);
+	return {stereo_samples[0], stereo_samples[1], mono_samples[0]};
+}
+}
+
+TEST(lagi_audio, surround_downmix_5_1) {
+	// FL FR FC LFE SL SR
+	const uint64_t layout = 0x60F;
+	EXPECT_EQ((std::vector{10000, 0, 5000}), downmix(layout, {10000, 0, 0, 0, 0, 0}));
+	EXPECT_EQ((std::vector{0, 10000, 5000}), downmix(layout, {0, 10000, 0, 0, 0, 0}));
+	EXPECT_EQ((std::vector{7071, 7071, 7071}), downmix(layout, {0, 0, 10000, 0, 0, 0}));
+	EXPECT_EQ((std::vector{0, 0, 0}), downmix(layout, {0, 0, 0, 10000, 0, 0}));
+	EXPECT_EQ((std::vector{7071, 0, 3535}), downmix(layout, {0, 0, 0, 0, 10000, 0}));
+	EXPECT_EQ((std::vector{0, 7071, 3535}), downmix(layout, {0, 0, 0, 0, 0, 10000}));
+	EXPECT_EQ((std::vector{1000 + 2121 + 3536, 2000 + 2121 + 4243, (6657 + 8364) / 2}),
+		downmix(layout, {1000, 2000, 3000, 30000, 5000, 6000}));
+}
+
+TEST(lagi_audio, surround_downmix_uses_layout) {
+	// FL FR FC BC and FL FR BL BR
+	EXPECT_EQ((std::vector{7071, 7071, 7071}), downmix(0x107, {0, 0, 10000, 0}));
+	EXPECT_EQ((std::vector{5000, 5000, 5000}), downmix(0x107, {0, 0, 0, 10000}));
+	EXPECT_EQ((std::vector{7071, 0, 3535}), downmix(0x33, {0, 0, 10000, 0}));
+	EXPECT_EQ((std::vector{0, 7071, 3535}), downmix(0x33, {0, 0, 0, 10000}));
+
+	// 7.1.4: FL FR FC LFE BL BR SL SR TFL TFR TBL TBR
+	const uint64_t layout = 0x2D63F;
+	EXPECT_EQ((std::vector{7071, 0, 3535}), downmix(layout, {0, 0, 0, 0, 0, 0, 10000, 0, 0, 0, 0, 0}));
+	EXPECT_EQ((std::vector{0, 7071, 3535}), downmix(layout, {0, 0, 0, 0, 0, 0, 0, 0, 0, 10000, 0, 0}));
+	EXPECT_EQ((std::vector{7071, 0, 3535}), downmix(layout, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10000, 0}));
+}
+
+TEST(lagi_audio, surround_downmix_without_layout) {
+	// The usual layout for the number of channels if it isn't known or is nonsense
+	EXPECT_EQ((std::vector{7071, 7071, 7071}), downmix(0, {0, 0, 10000, 0, 0, 0}));
+	EXPECT_EQ((std::vector{0, 0, 0}), downmix(0x3, {0, 0, 0, 10000, 0, 0, 0, 0}));
+	// Nothing is usual for nine channels
+	EXPECT_EQ((std::vector{1000, 1000, 1000}), downmix(0, {9000, 0, 0, 0, 0, 0, 0, 0, 0}));
+}
+
+TEST(lagi_audio, surround_downmix_clamps) {
+	EXPECT_EQ((std::vector{SHRT_MAX, SHRT_MAX, SHRT_MAX}), downmix(0x7, {SHRT_MAX, SHRT_MAX, SHRT_MAX}));
+	EXPECT_EQ((std::vector{SHRT_MIN, SHRT_MIN, SHRT_MIN}), downmix(0x7, {SHRT_MIN, SHRT_MIN, SHRT_MIN}));
 }
 
 TEST(lagi_audio, stereo_downmix) {

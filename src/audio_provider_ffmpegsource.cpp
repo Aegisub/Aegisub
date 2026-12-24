@@ -148,6 +148,7 @@ void FFmpegSourceAudioProvider::LoadAudio(agi::fs::path const& filename) {
 	const FFMS_AudioProperties AudioInfo = *FFMS_GetAudioProperties(AudioSource);
 
 	channels	= AudioInfo.Channels;
+	channel_layout = AudioInfo.ChannelLayout;
 	sample_rate	= AudioInfo.SampleRate;
 	num_sample_frames = AudioInfo.NumSamples;
 	decoded_sample_frames = AudioInfo.NumSamples;
@@ -162,20 +163,6 @@ void FFmpegSourceAudioProvider::LoadAudio(agi::fs::path const& filename) {
 		case FFMS_FMT_DBL: bytes_per_sample = 8; float_samples = true; break;
 		default:
 			throw agi::AudioProviderError("unknown or unsupported sample format");
-	}
-
-	if (channels > 2) {
-		std::unique_ptr<FFMS_ResampleOptions, decltype(&FFMS_DestroyResampleOptions)>
-			opt(FFMS_CreateResampleOptions(AudioSource), FFMS_DestroyResampleOptions);
-		opt->ChannelLayout = FFMS_CH_FRONT_LEFT | FFMS_CH_FRONT_RIGHT;
-		opt->SampleFormat = FFMS_FMT_S16;
-
-		// Might fail if FFMS2 wasn't built with libavresample
-		if (!FFMS_SetOutputFormatA(AudioSource, opt.get(), nullptr)) {
-			channels = 2;
-			bytes_per_sample = 2;
-			float_samples = false;
-		}
 	}
 }
 

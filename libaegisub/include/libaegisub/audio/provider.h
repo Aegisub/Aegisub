@@ -28,6 +28,11 @@ namespace agi {
 class AudioProvider {
 protected:
 	int channels = 0;
+
+	/// Speaker positions of the channels, as a mask of the bits used by WAVE
+	/// files and FFmpeg. The channels are in the order of their bits. 0 if unknown.
+	uint64_t channel_layout = 0;
+
 	/// Total number of sample frames.
 	///
 	/// In our terminology, a sample is a single (e.g. 16-bit) number,
@@ -57,6 +62,7 @@ public:
 	int     GetSampleRate()     const { return sample_rate; }
 	int     GetBytesPerSample() const { return bytes_per_sample; }
 	int     GetChannels()       const { return channels; }
+	uint64_t GetChannelLayout() const { return channel_layout; }
 	bool    AreSamplesFloat()   const { return float_samples; }
 
 	/// Does this provider benefit from external caching?
@@ -75,6 +81,7 @@ public:
 	: source(std::move(src))
 	{
 		channels = source->GetChannels();
+		channel_layout = source->GetChannelLayout();
 		num_sample_frames = source->GetNumSampleFrames();
 		decoded_sample_frames = source->GetDecodedSampleFrames();
 		sample_rate = source->GetSampleRate();
@@ -96,6 +103,7 @@ class BackgroundRunner;
 std::unique_ptr<AudioProvider> CreateDummyAudioProvider(agi::fs::path const& filename, BackgroundRunner *);
 std::unique_ptr<AudioProvider> CreatePCMAudioProvider(agi::fs::path const& filename, BackgroundRunner *);
 
+/// Convert to 16-bit audio with at most two channels and a sample rate of at least 32 kHz
 std::unique_ptr<AudioProvider> CreateConvertAudioProvider(std::unique_ptr<AudioProvider> source_provider);
 std::unique_ptr<AudioProvider> CreateMonoDownmixAudioProvider(AudioProvider *source_provider);
 std::unique_ptr<AudioProvider> CreateLockAudioProvider(std::unique_ptr<AudioProvider> source_provider);

@@ -19,6 +19,9 @@
 #include <libaegisub/endian.h>
 #include <libaegisub/log.h>
 
+#include <algorithm>
+#include <bit>
+#include <cmath>
 #include <limits>
 #include <numeric>
 #include <ranges>
@@ -114,7 +117,137 @@ public:
 	}
 };
 
+/// Speaker positions, with the values used by WAVE files and FFmpeg
+enum Speaker : uint64_t {
+	FrontLeft          = 0x1,
+	FrontRight         = 0x2,
+	FrontCenter        = 0x4,
+	LowFrequency       = 0x8,
+	BackLeft           = 0x10,
+	BackRight          = 0x20,
+	FrontLeftOfCenter  = 0x40,
+	FrontRightOfCenter = 0x80,
+	BackCenter         = 0x100,
+	SideLeft           = 0x200,
+	SideRight          = 0x400,
+	TopFrontLeft       = 0x1000,
+	TopFrontRight      = 0x4000,
+	TopBackLeft        = 0x8000,
+	TopBackRight       = 0x20000,
+};
+
+struct StereoGain {
+	float left;
+	float right;
+};
+
+/// How much of a channel goes into each side when downmixing to stereo
+///
+/// For 5.1 audio these are the coefficients given for downmixing to stereo in
+/// ITU-R BS.775-4, Annex 4: the center and surround channels are mixed in at
+/// -3 dB (1/sqrt(2)). The LFE channel isn't part of the downmix.
+///
+/// BS.775 doesn't cover larger layouts, so for those this does the same as the
+/// default matrix of FFmpeg's libswresample (auto_matrix in rematrix.c), which
+/// extends the above. Side and back channels both count as surround channels,
+/// and a back center channel is a surround channel split between both sides
+/// at a further -3 dB. The top back channels, which libswresample drops, are
+/// treated like the top front ones.
+///
+/// Unlike libswresample, this doesn't scale the result down so that it can't
+/// clip, as that makes the dialogue in the center channel very quiet: 0.29
+/// rather than 0.71 for 5.1. Real audio rarely has every channel at full
+/// volume at once, so clipping isn't much of a problem in practice.
+///
+/// Averaging the resulting left and right gives the mono downmix: 0.5 for
+/// front left and right, 0.71 for center, and 0.35 for each surround channel.
+/// This is BS.775's mono downmix, but 3 dB quieter so that stereo audio is
+/// simply averaged.
+StereoGain GetStereoGain(uint64_t speaker) {
+	constexpr float minus_3db = 0.70710678f;
+	switch (speaker) {
+		case FrontLeft:
+		case FrontLeftOfCenter:  return {1.f, 0.f};
+		case FrontRight:
+		case FrontRightOfCenter: return {0.f, 1.f};
+		case FrontCenter:        return {minus_3db, minus_3db};
+		case SideLeft:
+		case BackLeft:
+		case TopFrontLeft:
+		case TopBackLeft:        return {minus_3db, 0.f};
+		case SideRight:
+		case BackRight:
+		case TopFrontRight:
+		case TopBackRight:       return {0.f, minus_3db};
+		case BackCenter:         return {minus_3db * minus_3db, minus_3db * minus_3db};
+		default:                 return {0.f, 0.f};
+	}
+}
+
+/// The usual layout for a number of channels, or 0 if there isn't one
+uint64_t GetDefaultChannelLayout(int channels) {
+	constexpr uint64_t surround = FrontLeft | FrontRight | FrontCenter;
+	switch (channels) {
+		case 3: return surround;
+		case 4: return FrontLeft | FrontRight | BackLeft | BackRight;
+		case 5: return surround | BackLeft | BackRight;
+		case 6: return surround | LowFrequency | BackLeft | BackRight;
+		case 7: return surround | LowFrequency | BackCenter | SideLeft | SideRight;
+		case 8: return surround | LowFrequency | BackLeft | BackRight | SideLeft | SideRight;
+		default: return 0;
+	}
+}
+
+/// Surround 16-bit signed machine-endian -> stereo 16-bit signed machine-endian converter
+class StereoDownmixAudioProvider final : public AudioProviderWrapper<> {
+	/// Gain for each source channel
+	std::vector<StereoGain> gains;
+	mutable std::vector<int16_t> src_buf;
+
+public:
+	StereoDownmixAudioProvider(std::unique_ptr<AudioProvider> src) : AudioProviderWrapper(std::move(src)) {
+		if (std::popcount(channel_layout) != channels)
+			channel_layout = GetDefaultChannelLayout(channels);
+
+		for (uint64_t remaining = channel_layout; remaining; remaining &= remaining - 1)
+			gains.push_back(GetStereoGain(remaining & -remaining));
+
+		// Average all of the channels if there's no telling what they are
+		if (gains.empty())
+			gains.assign(channels, {1.f / channels, 1.f / channels});
+
+		channels = 2;
+		channel_layout = FrontLeft | FrontRight;
+	}
+
+	void FillBuffer(void *buf, int64_t start, int64_t count) const override {
+		src_buf.resize(count * gains.size());
+		source->GetAudio(src_buf.data(), start, count);
+
+		auto to_sample = [](float value) {
+			using limits = std::numeric_limits<int16_t>;
+			return static_cast<int16_t>(std::lrint(std::clamp<float>(value, limits::min(), limits::max())));
+		};
+
+		auto src = src_buf.data();
+		auto dst = static_cast<int16_t *>(buf);
+		for (int64_t i = 0; i < count; ++i) {
+			float left = 0.f, right = 0.f;
+			for (auto gain : gains) {
+				left += *src * gain.left;
+				right += *src * gain.right;
+				++src;
+			}
+			*dst++ = to_sample(left);
+			*dst++ = to_sample(right);
+		}
+	}
+};
+
 /// Non-mono 16-bit signed machine-endian -> mono 16-bit signed machine endian converter
+///
+/// The channels are just averaged together, as CreateConvertAudioProvider has
+/// already downmixed surround audio to stereo.
 ///
 /// Unlike the other provider wrappers this wrapper does not take ownership of the inner provider:
 /// The downmix provider is instantiated by consumers (which only get a view of the active provider),
@@ -130,6 +263,7 @@ public:
 	DownmixAudioProvider(AudioProvider *src) : AudioProviderWrapper(src) {
 		src_channels = channels;
 		channels = 1;
+		channel_layout = FrontCenter;
 	}
 
 	void FillBuffer(void *buf, int64_t start, int64_t count) const override {
@@ -205,6 +339,12 @@ std::unique_ptr<AudioProvider> CreateConvertAudioProvider(std::unique_ptr<AudioP
 	if (provider->GetBytesPerSample() != 2) {
 		LOG_D("audio_provider") << "Converting " << provider->GetBytesPerSample() << " bytes per sample or wrong endian to S16";
 		provider = std::make_unique<BitdepthConvertAudioProvider<int16_t>>(std::move(provider));
+	}
+
+	// Not all players support surround audio
+	if (provider->GetChannels() > 2) {
+		LOG_D("audio_provider") << "Downmixing to stereo from " << provider->GetChannels() << " channels";
+		provider = std::make_unique<StereoDownmixAudioProvider>(std::move(provider));
 	}
 
 	// Some players don't like low sample rate audio
