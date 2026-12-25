@@ -371,15 +371,15 @@ namespace Automation4 {
 
 				lua_pushvalue(L, 1);
 				if (strcmp(idx, "delete") == 0)
-					lua_pushcclosure(L, closure_wrapper_v<&LuaAssFile::ObjectDelete, false>, 1);
+					lua_pushcclosure(L, exception_wrapper<closure_wrapper_v<&LuaAssFile::ObjectDelete, false>>, 1);
 				else if (strcmp(idx, "deleterange") == 0)
-					lua_pushcclosure(L, closure_wrapper_v<&LuaAssFile::ObjectDeleteRange, false>, 1);
+					lua_pushcclosure(L, exception_wrapper<closure_wrapper_v<&LuaAssFile::ObjectDeleteRange, false>>, 1);
 				else if (strcmp(idx, "insert") == 0)
-					lua_pushcclosure(L, closure_wrapper_v<&LuaAssFile::ObjectInsert, false>, 1);
+					lua_pushcclosure(L, exception_wrapper<closure_wrapper_v<&LuaAssFile::ObjectInsert, false>>, 1);
 				else if (strcmp(idx, "append") == 0)
-					lua_pushcclosure(L, closure_wrapper_v<&LuaAssFile::ObjectAppend, false>, 1);
+					lua_pushcclosure(L, exception_wrapper<closure_wrapper_v<&LuaAssFile::ObjectAppend, false>>, 1);
 				else if (strcmp(idx, "script_resolution") == 0)
-					lua_pushcclosure(L, closure_wrapper<&LuaAssFile::LuaGetScriptResolution>, 1);
+					lua_pushcclosure(L, exception_wrapper<closure_wrapper<&LuaAssFile::LuaGetScriptResolution>>, 1);
 				else {
 					// idiot
 					lua_pop(L, 1);
@@ -622,7 +622,7 @@ namespace Automation4 {
 	int LuaAssFile::ObjectIPairs(lua_State *L)
 	{
 		lua_pushvalue(L, lua_upvalueindex(1)); // push 'this' as userdata
-		lua_pushcclosure(L, closure_wrapper<&LuaAssFile::IterNext>, 1);
+		lua_pushcclosure(L, exception_wrapper<closure_wrapper<&LuaAssFile::IterNext>>, 1);
 		lua_pushnil(L);
 		push_value(L, 0);
 		return 3;
