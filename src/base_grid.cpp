@@ -78,7 +78,9 @@ BaseGrid::BaseGrid(wxWindow* parent, agi::Context *context)
 
 	SetBackgroundStyle(wxBG_STYLE_PAINT);
 
-	for (size_t i : agi::util::range(std::min(columns_visible.size(), columns.size()))) {
+	// The config can have fewer entries than there are columns
+	columns_visible.resize(columns.size(), true);
+	for (size_t i : agi::util::range(columns.size())) {
 		if (!columns_visible[i])
 			columns[i]->SetVisible(false);
 	}
@@ -153,7 +155,6 @@ void BaseGrid::OnShowColMenu(wxCommandEvent &event) {
 	int item = event.GetId() - MENU_SHOW_COL;
 	bool new_value = !columns_visible[item];
 
-	columns_visible.resize(columns.size(), true);
 	columns_visible[item] = new_value;
 	OPT_SET("Subtitle/Grid/Column")->SetListBool(columns_visible);
 	columns[item]->SetVisible(new_value);
