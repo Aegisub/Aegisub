@@ -542,6 +542,9 @@ void Project::LoadList(std::vector<agi::fs::path> const& files) {
 			audio = file;
 	}
 
+	if (!subs.empty() && context->subsController->TryToClose() == wxCANCEL)
+		return;
+
 	ProjectProperties properties;
 	if (!subs.empty()) {
 		if (!DoLoadSubtitles(subs, "", properties))
