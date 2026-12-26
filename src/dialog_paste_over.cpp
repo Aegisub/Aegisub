@@ -76,10 +76,11 @@ DialogPasteOver::DialogPasteOver(wxWindow *parent)
 	ListBox = new wxCheckListBox(ListSizerBox, -1, wxDefaultPosition, wxDefaultSize, choices);
 	ListSizer->Add(ListBox, wxSizerFlags(0).Expand().Border(wxTOP));
 
-	std::vector<bool> options = OPT_GET("Tool/Paste Lines Over/Fields")->GetListBool();
-	if (options.size() != choices.size())
-		options.resize(choices.size(), false);
+	auto fields = OPT_SET("Tool/Paste Lines Over/Fields");
+	if (fields->GetListBool().size() != choices.size())
+		fields->Reset();
 
+	auto const& options = fields->GetListBool();
 	for (size_t i = 0; i < choices.size(); ++i)
 		ListBox->Check(i, options[i]);
 
