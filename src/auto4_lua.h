@@ -48,6 +48,7 @@ namespace Automation4 {
 			wxString mesage;
 			int modification_type;
 			std::vector<AssEntry*> lines;
+			bool script_info_copied;
 		};
 
 		/// Pointer to file being modified

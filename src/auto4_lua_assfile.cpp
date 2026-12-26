@@ -698,6 +698,7 @@ namespace Automation4 {
 			back.modification_type = modification_type;
 			back.mesage = to_wx(check_string(L, 1));
 			back.lines = lines;
+			back.script_info_copied = script_info_copied;
 			modification_type = 0;
 		}
 	}
@@ -714,7 +715,7 @@ namespace Automation4 {
 
 	std::vector<AssEntry *> LuaAssFile::ProcessingComplete(wxString const& undo_description)
 	{
-		auto apply_lines = [&](std::vector<AssEntry *> const& lines) {
+		auto apply_lines = [&](std::vector<AssEntry *> const& lines, bool script_info_copied) {
 			if (script_info_copied)
 				ass->Info.clear();
 			ass->Styles.clear();
@@ -732,13 +733,13 @@ namespace Automation4 {
 		};
 		// Apply any pending commits
 		for (auto const& pc : pending_commits) {
-			apply_lines(pc.lines);
+			apply_lines(pc.lines, pc.script_info_copied);
 			ass->Commit(pc.mesage, pc.modification_type);
 		}
 
 		// Commit any changes after the last undo point was set
 		if (modification_type)
-			apply_lines(lines);
+			apply_lines(lines, script_info_copied);
 		if (modification_type && can_set_undo && !undo_description.empty())
 			ass->Commit(undo_description, modification_type);
 
