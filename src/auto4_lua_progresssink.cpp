@@ -111,6 +111,8 @@ namespace Automation4 {
 		lua_getglobal(L, "aegisub");
 		set_field_to_nil(L, -2, "progress");
 		set_field_to_nil(L, -2, "debug");
+		set_field_to_nil(L, -2, "log");
+		set_field_to_nil(L, -2, "dialog");
 		lua_pop(L, 1);
 
 		set_field_to_nil(L, LUA_REGISTRYINDEX, "progress_sink");
