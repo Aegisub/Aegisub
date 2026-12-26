@@ -20,9 +20,10 @@
 #include "libaegisub/log.h"
 #include "libaegisub/string.h"
 
+#include <algorithm>
 #include <boost/range/adaptor/reversed.hpp>
-
-#include <regex>
+#include <cstring>
+#include <string_view>
 
 #ifdef _MSC_VER
 // Disable warnings for noreturn functions having return types
@@ -124,6 +125,21 @@ static int moon_line(lua_State *L, int lua_line, std::string const& file) {
 	return std::count(moon, moon + std::min(moon_len, char_pos), '\n') + 1;
 }
 
+/// Remove the location at the start of a message, like [string "test.lua"]:123:
+static void strip_location(std::string &message) {
+	static constexpr std::string_view start = "[string \"", end = "\"]:";
+	if (!message.starts_with(start)) return;
+	auto pos = message.find(end, start.size());
+	if (pos == message.npos) return;
+
+	auto const line = pos + end.size();
+	pos = line;
+	while (pos < message.size() && message[pos] >= '0' && message[pos] <= '9')
+		++pos;
+	if (pos > line && std::string_view(message).substr(pos).starts_with(": "))
+		message.erase(0, pos + 2);
+}
+
 int add_stack_trace(lua_State *L) {
 	int level = 1;
 	if (lua_isnumber(L, 2)) {
@@ -140,8 +156,7 @@ int add_stack_trace(lua_State *L) {
 
 	// Strip the location from the error message since it's redundant with
 	// the stack trace
-	std::regex location(R"(^\[string ".*"\]:[0-9]+: )");
-    message = regex_replace(message, location, "", std::regex_constants::format_first_only);
+	strip_location(message);
 
 	std::vector<std::string> frames;
 	frames.emplace_back(std::move(message));
