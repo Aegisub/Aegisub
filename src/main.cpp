@@ -81,7 +81,7 @@ namespace config {
 
 wxIMPLEMENT_APP(AegisubApp);
 
-static const char *LastStartupState = nullptr;
+[[maybe_unused]] static const char *LastStartupState = nullptr;
 
 /// Get an absolute path from an environment variable, if it's set and non-empty
 /// @param directory Whether the path should be a directory, so that it's
