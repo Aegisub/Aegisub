@@ -63,7 +63,6 @@
 
 namespace {
 class OpenALPlayer final : public AudioPlayer, wxTimer {
-	std::unique_ptr<agi::AudioProvider> downmix_provider;
 	agi::AudioProvider *provider;
 
 	/// Number of OpenAL buffers to use
@@ -125,13 +124,8 @@ public:
 	void SetVolume(double vol) override { volume = vol; }
 };
 
-bool NeedsDownmix(agi::AudioProvider *source_provider) {
-	return source_provider->GetChannels() > 2;
-}
-
 OpenALPlayer::OpenALPlayer(agi::AudioProvider *source_provider)
-: downmix_provider(NeedsDownmix(source_provider) ? agi::CreateMonoDownmixAudioProvider(source_provider) : nullptr)
-, provider(downmix_provider.get() ? downmix_provider.get() : source_provider)
+: provider(source_provider)
 , samplerate(provider->GetSampleRate())
 , bpf(provider->GetChannels() * provider->GetBytesPerSample())
 {
