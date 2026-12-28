@@ -55,7 +55,6 @@ struct MainQueue final : OSXQueue {
 struct GCDQueue final : OSXQueue {
     dispatch_queue_t queue;
     GCDQueue(dispatch_queue_t queue) : queue(queue) { }
-    ~GCDQueue() { dispatch_release(queue); }
 
     void DoInvoke(Thunk&& thunk) override {
         dispatch_async(queue, [thunk] {

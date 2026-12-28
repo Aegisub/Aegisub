@@ -129,6 +129,7 @@ deps = []
 
 if host_machine.system() == 'darwin'
     add_project_arguments('-DGL_SILENCE_DEPRECATION', language: 'cpp')
+    add_project_arguments('-fobjc-arc', language: ['objc', 'objcpp'])
     # meson neither supports objcpp_std nor inherits cpp_std https://github.com/mesonbuild/meson/issues/5495
     add_project_arguments('-std=c++20', language: 'objcpp')
 elif host_machine.system() != 'windows'

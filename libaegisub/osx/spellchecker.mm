@@ -30,24 +30,17 @@ std::vector<std::string> array_to_vector(NSArray *arr) {
     return ret;
 }
 
-struct releaser {
-    void operator()(id obj) { [obj release]; };
-};
-
-template<typename T>
-using objc_ptr = std::unique_ptr<T, releaser>;
-
 NSString *ns_str(std::string_view str) {
-    return [[[NSString alloc] initWithBytes:str.data() length:str.length() encoding:NSUTF8StringEncoding] autorelease];
+    return [[NSString alloc] initWithBytes:str.data() length:str.length() encoding:NSUTF8StringEncoding];
 }
 
 class CocoaSpellChecker final : public agi::SpellChecker {
     NSSpellChecker *spellChecker = NSSpellChecker.sharedSpellChecker;
-    objc_ptr<NSString> language;
+    NSString *language;
     agi::signal::Connection lang_listener;
 
     void OnLanguageChanged(agi::OptionValue const& opt) {
-        language.reset(ns_str(opt.GetString()).retain);
+        language = ns_str(opt.GetString());
     }
 
 public:
@@ -64,7 +57,7 @@ public:
     bool CheckWord(std::string_view word) override {
         auto range = [spellChecker checkSpellingOfString:ns_str(word)
                                               startingAt:0
-                                                language:language.get()
+                                                language:language
                                                     wrap:NO
                                   inSpellDocumentWithTag:0
                                                wordCount:nullptr];
@@ -75,13 +68,13 @@ public:
         auto str = ns_str(word);
         auto range = [spellChecker checkSpellingOfString:str
                                               startingAt:0
-                                                language:language.get()
+                                                language:language
                                                     wrap:NO
                                   inSpellDocumentWithTag:0
                                                wordCount:nullptr];
         return array_to_vector([spellChecker guessesForWordRange:range
                                                         inString:str
-                                                        language:language.get()
+                                                        language:language
                                           inSpellDocumentWithTag:0]);
     }
 
@@ -94,12 +87,12 @@ public:
     }
 
     void AddWord(std::string_view word) override {
-        spellChecker.language = language.get();
+        spellChecker.language = language;
         [spellChecker learnWord:ns_str(word)];
     }
 
     void RemoveWord(std::string_view word) override {
-        spellChecker.language = language.get();
+        spellChecker.language = language;
         [spellChecker unlearnWord:ns_str(word)];
     }
 };

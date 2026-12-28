@@ -31,7 +31,7 @@ void AddFullScreenButton(wxWindow *window) {
 }
 
 void SetFloatOnParent(wxWindow *window) {
-    __block NSWindow *nsWindow = [window->GetHandle() window];
+    __weak NSWindow *nsWindow = [window->GetHandle() window];
     [nsWindow setLevel:NSFloatingWindowLevel];
 
     if (!([nsWindow collectionBehavior] & NSWindowCollectionBehaviorFullScreenPrimary))

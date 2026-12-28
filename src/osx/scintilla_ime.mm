@@ -51,7 +51,7 @@
 }
 
 - (IMEState *)state {
-    return objc_getAssociatedObject(self, [IMEState class]);
+    return objc_getAssociatedObject(self, (__bridge const void *)[IMEState class]);
 }
 
 - (void)invalidate {
@@ -186,9 +186,8 @@ void inject(wxStyledTextCtrl *ctrl) {
     object_setClass(view, [ScintillaNSView class]);
 
     auto state = [IMEState new];
-    objc_setAssociatedObject(view, [IMEState class], state,
+    objc_setAssociatedObject(view, (__bridge const void *)[IMEState class], state,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [state release];
 }
 
 void invalidate(wxStyledTextCtrl *ctrl) {
